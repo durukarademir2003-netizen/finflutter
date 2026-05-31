@@ -1,0 +1,132 @@
+%% Rocket Fin Flutter Analysis Tool (SI Units)
+% This script calculates the Flutter Velocity (Vf) for trapezoidal rocket fins
+% based on geometric, environmental, and material parameters.
+
+clear; clc;
+
+fprintf('--- Rocket Fin Analysis: SI Unit Input Interface ---\n\n');
+
+%% 1. DATA INPUT SECTION
+% Launch Site Data
+maxV = input('Maximum predicted rocket velocity [m/s]: ');
+aMaxV = input('Predicted altitude at max velocity (AGL) [m]: ');
+lsa = input('Launch site altitude (ASL) [m]: ');
+tls = input('Surface temperature at launch site [°C]: ');
+pls = input('Surface barometric pressure at launch site [kPa]: ');
+
+% Atmosphere Model Selection (DST: Sea-Level / LST: Launch Site)
+stdModel = input('Standard Model (Enter DST or LST): ', 's');
+
+% Fin Geometry Data (Inputs in cm as per reference)
+t   = input('Fin thickness (t) [cm]: ');
+m   = input('Fin sweep length (m) [cm]: ');
+tc  = input('Tip chord length (TC) [cm]: ');
+rc  = input('Root chord length (RC) [cm]: ');
+ssl = input('Semi-span length / height (SSL) [cm]: ');
+
+% Material Properties
+geInput = input('Shear Modulus (G_E) [kPa]: ');
+
+% Tip-to-Tip Reinforcement Logic
+t2t = input('Tip-to-Tip reinforcing present? (YES or NO): ', 's');
+
+%% 2. CONSTANTS AND PRE-CALCULATIONS
+kappa = 1.4; % Specific heat ratio for air
+pi_val = pi;
+
+% Adjust Shear Modulus if Tip-to-Tip is present
+if strcmpi(t2t, 'YES')
+    geFinal = geInput * 2;
+    fprintf('\n>> Note: Shear Modulus doubled due to Tip-to-Tip reinforcement.\n');
+else
+    geFinal = geInput;
+end
+
+%% 3. GEOMETRIC CALCULATIONS
+% Cx: Geometric Constant
+num_cx = (2 * tc * m) + (tc^2) + (m * rc) + (tc * rc) + (rc^2);
+den_cx = 3 * (tc + rc);
+cx = num_cx / den_cx;
+
+% Thickness Ratio (t/c)
+thickness_ratio = t / rc;
+
+% Taper Ratio (lambda)
+lambda = tc / rc;
+
+% Fin Area
+fin_area = ssl * ((tc + rc) / 2);
+
+% Aspect Ratio (A)
+aspect_ratio = (ssl^2) / fin_area;
+
+% Epsilon
+epsilon = (cx / rc) - 0.25;
+
+%% 4. ENVIRONMENTAL CALCULATIONS
+% Determine reference values based on model
+if strcmpi(stdModel, 'DST')
+    t0_ref = 15; 
+    p0_ref = 101.325;
+    alt_ref = aMaxV + lsa; % Total altitude ASL
+else
+    t0_ref = tls;
+    p0_ref = pls;
+    alt_ref = aMaxV; % Altitude AGL
+end
+
+% Temperature at altitude (Tc)
+tc_at_alt = t0_ref - (0.0065 * alt_ref);
+
+% Speed of Sound at altitude (a)
+speed_of_sound = 20.05 * sqrt(273.16 + tc_at_alt);
+
+% Pressure at altitude (P)
+p_at_alt = p0_ref * ((tc_at_alt + 273.16) / (t0_ref + 273.16))^5.256;
+
+%% 5. FLUTTER VELOCITY TERMS
+% Denominator Constant (DN)
+dn = (24 * epsilon * kappa * pls) / pi_val;
+
+% First Term
+num_ft = dn * (aspect_ratio^3);
+den_ft = (thickness_ratio^3) * (aspect_ratio + 2);
+first_term = num_ft / den_ft;
+
+% Second Term
+second_term = (lambda + 1) / 2;
+
+% Third Term
+third_term = p_at_alt / p0_ref;
+
+%% 6. FINAL RESULT: FLUTTER VELOCITY (Vf)
+denominator_vf = first_term * second_term * third_term;
+vf = speed_of_sound * sqrt(geFinal / denominator_vf);
+
+%% 7. OUTPUT REPORT
+fprintf('\n=================================================\n');
+fprintf('           FLUTTER ANALYSIS REPORT               \n');
+fprintf('=================================================\n');
+fprintf('Geometric Parameters:\n');
+fprintf(' - Aspect Ratio: %.4f\n', aspect_ratio);
+fprintf(' - Taper Ratio:  %.4f\n', lambda);
+fprintf(' - Fin Area:     %.2f cm^2\n', fin_area);
+fprintf('\nEnvironmental Conditions at Max V Altitude:\n');
+fprintf(' - Local Temperature: %.2f deg C\n', tc_at_alt);
+fprintf(' - Local Pressure:    %.2f kPa\n', p_at_alt);
+fprintf(' - Speed of Sound:    %.2f m/s\n', speed_of_sound);
+fprintf('\nFinal Calculation:\n');
+fprintf(' - Calculated Flutter Velocity (Vf): %.2f m/s\n', vf);
+fprintf(' - Maximum Predicted Velocity (Vmax): %.2f m/s\n', maxV);
+fprintf('-------------------------------------------------\n');
+
+% Safety Factor and Status
+if vf > maxV
+    safety_margin = ((vf / maxV) - 1) * 100;
+    fprintf('STATUS: [SAFE] - No flutter predicted.\n');
+    fprintf('Safety Margin: %.2f%%\n', safety_margin);
+else
+    fprintf('STATUS: [DANGER] - Flutter velocity is below Max Velocity!\n');
+    fprintf('The fin design is unstable at predicted speeds.\n');
+end
+fprintf('=================================================\n');

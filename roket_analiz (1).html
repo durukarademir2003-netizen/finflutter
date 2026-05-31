@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rocket Fin Flutter Analyzer</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f4f7f6; padding: 20px; }
+        .container { max-width: 900px; margin: auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        h2 { color: #2c3e50; border-bottom: 2px solid #3498db; padding-bottom: 10px; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 25px; margin-top: 20px; }
+        .section { padding: 15px; border: 1px solid #eee; border-radius: 8px; background: #fafafa; }
+        .input-group { margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+        label { font-size: 0.9em; color: #555; font-weight: 600; }
+        input, select { width: 100px; padding: 6px; border: 1px solid #ccc; border-radius: 4px; text-align: center; }
+        button { width: 100%; padding: 15px; margin-top: 20px; background: #3498db; color: white; border: none; border-radius: 8px; font-size: 1.1em; font-weight: bold; cursor: pointer; transition: 0.3s; }
+        button:hover { background: #2980b9; }
+        #results { margin-top: 25px; padding: 20px; border-radius: 8px; display: none; }
+        .safe { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .danger { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+        .res-grid { display: grid; grid-template-columns: 1fr 1fr; font-size: 0.95em; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>🚀 Rocket Fin Flutter Analyzer (SI Units)</h2>
+    
+    <div class="grid">
+        <div class="section">
+            <h3>Launch Site Data</h3>
+            <div class="input-group"><label>Max Predicted Velocity (m/s)</label><input type="number" id="maxV" value="254"></div>
+            <div class="input-group"><label>Altitude at MaxV (m)</label><input type="number" id="alt" value="710"></div>
+            <div class="input-group"><label>Launch Site Altitude (m)</label><input type="number" id="lsa" value="890"></div>
+            <div class="input-group"><label>Surface Temp (°C)</label><input type="number" id="tls" value="9.2"></div>
+            <div class="input-group"><label>Surface Pressure (kPa)</label><input type="number" id="pls" value="91.3"></div>
+            <div class="input-group">
+                <label>Atmosphere Model</label>
+                <select id="model"><option value="DST">DST (Sea Level)</option><option value="LST" selected>LST (Launch Site)</option></select>
+            </div>
+        </div>
+
+        <div class="section">
+            <h3>Fin Geometry (cm)</h3>
+            <div class="input-group"><label>Thickness (t)</label><input type="number" id="t" value="0.4"></div>
+            <div class="input-group"><label>Sweep Length (m)</label><input type="number" id="m_len" value="22"></div>
+            <div class="input-group"><label>Tip Chord (TC)</label><input type="number" id="tc" value="6.5"></div>
+            <div class="input-group"><label>Root Chord (RC)</label><input type="number" id="rc" value="23"></div>
+            <div class="input-group"><label>Semi-Span (SSL)</label><input type="number" id="ssl" value="12.9"></div>
+            <div class="input-group"><label>Shear Modulus (kPa)</label><input type="number" id="ge" value="26200078"></div>
+            <div class="input-group" style="justify-content: flex-start; gap: 10px;">
+                <input type="checkbox" id="t2t" style="width: auto;"> <label>Tip-to-Tip Reinforcement</label>
+            </div>
+        </div>
+    </div>
+
+    <button onclick="calculateFlutter()">CALCULATE FLUTTER VELOCITY</button>
+
+    <div id="results">
+        <h3 id="status-title">Analysis Result</h3>
+        <div class="res-grid">
+            <p>Aspect Ratio: <span id="res-ar"></span></p>
+            <p>Taper Ratio: <span id="res-lambda"></span></p>
+            <p>Local Speed of Sound: <span id="res-a"></span> m/s</p>
+            <p>Local Pressure: <span id="res-p"></span> kPa</p>
+            <p><strong>Flutter Velocity (Vf):</strong></p> <p><strong id="res-vf"></strong></p>
+            <p>Safety Margin:</p> <p id="res-margin"></p>
+        </div>
+    </div>
+</div>
+
+<script>
+    function calculateFlutter() {
+        // Get Inputs
+        const maxV = parseFloat(document.getElementById('maxV').value);
+        const alt = parseFloat(document.getElementById('alt').value);
+        const lsa = parseFloat(document.getElementById('lsa').value);
+        const tls = parseFloat(document.getElementById('tls').value);
+        const pls = parseFloat(document.getElementById('pls').value);
+        const model = document.getElementById('model').value;
+        
+        const t = parseFloat(document.getElementById('t').value);
+        const m_len = parseFloat(document.getElementById('m_len').value);
+        const tc = parseFloat(document.getElementById('tc').value);
+        const rc = parseFloat(document.getElementById('rc').value);
+        const ssl = parseFloat(document.getElementById('ssl').value);
+        let ge = parseFloat(document.getElementById('ge').value);
+        
+        if(document.getElementById('t2t').checked) ge *= 2;
+
+        // 1. Geometric Calculations
+        const cx = ((2*tc*m_len) + Math.pow(tc,2) + (m_len*rc) + (tc*rc) + Math.pow(rc,2)) / (3*(tc+rc));
+        const lambda = tc/rc;
+        const area = ssl * ((tc + rc) / 2);
+        const AR = Math.pow(ssl,2) / area;
+        const eps = (cx/rc) - 0.25;
+
+        // 2. Atmosphere
+        let t0 = 15, p0 = 101.325, alt_ref = alt + lsa;
+        if(model === 'LST') {
+            t0 = tls; p0 = pls; alt_ref = alt;
+        }
+        
+        const Tc = t0 - (0.0065 * alt_ref);
+        const a = 20.05 * Math.sqrt(273.16 + Tc);
+        const P_alt = p0 * Math.pow(((Tc + 273.16) / (t0 + 273.16)), 5.256);
+
+        // 3. Flutter Formula
+        const DN = (24 * eps * 1.4 * pls) / Math.PI;
+        const FirstTerm = (DN * Math.pow(AR, 3)) / (Math.pow((t/rc), 3) * (AR + 2));
+        const SecondTerm = (lambda + 1) / 2;
+        const ThirdTerm = P_alt / p0;
+        
+        const Vf = a * Math.sqrt(ge / (FirstTerm * SecondTerm * ThirdTerm));
+
+        // 4. Update UI
+        const resDiv = document.getElementById('results');
+        resDiv.style.display = 'block';
+        
+        document.getElementById('res-ar').innerText = AR.toFixed(4);
+        document.getElementById('res-lambda').innerText = lambda.toFixed(4);
+        document.getElementById('res-a').innerText = a.toFixed(2);
+        document.getElementById('res-p').innerText = P_alt.toFixed(2);
+        document.getElementById('res-vf').innerText = Vf.toFixed(2) + " m/s";
+        
+        const margin = ((Vf/maxV) - 1) * 100;
+        document.getElementById('res-margin').innerText = margin.toFixed(2) + "%";
+
+        if(Vf > maxV) {
+            resDiv.className = 'safe';
+            document.getElementById('status-title').innerText = "STATUS: SAFE (Stable)";
+        } else {
+            resDiv.className = 'danger';
+            document.getElementById('status-title').innerText = "STATUS: DANGER (Flutter Likely)";
+        }
+    }
+</script>
+
+</body>
+</html>
